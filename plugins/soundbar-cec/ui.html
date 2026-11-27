@@ -1,0 +1,68 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+<title>Soundbar</title>
+<style>
+body{font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:16px;max-width:720px}
+h2{font-size:16px;margin:20px 0 8px}
+label{display:block;margin:8px 0 2px;font-weight:600}
+input,select{font:inherit;padding:6px 8px;width:100%;max-width:320px;box-sizing:border-box}
+button{font:inherit;padding:6px 14px;margin:12px 8px 0 0;cursor:pointer}
+table{border-collapse:collapse}td{padding:2px 12px 2px 0;vertical-align:top}td:first-child{opacity:.7}
+.err{color:#c62828}.ok{color:#2e7d32}code{font-size:13px}
+ol li{margin:4px 0}
+</style></head>
+<body>
+<h2>Status</h2>
+<table id="status"><tr><td>Loading…</td></tr></table>
+<button id="test">Show the bar now</button><span id="testOut"></span>
+<button id="logBtn">Show the log</button>
+<pre id="log" hidden style="max-height:320px;overflow:auto;font-size:12px;border:1px solid #8884;padding:8px;white-space:pre-wrap"></pre>
+
+<h2>Settings</h2>
+<div id="form">
+<label for="style">Style</label>
+<select id="style"><option value="modern">Modern</option><option value="classic">Classic</option></select>
+<label for="edge">Bar position</label>
+<select id="edge"><option value="left">Left edge</option><option value="right">Right edge</option><option value="top">Top</option><option value="bottom">Bottom</option></select>
+<label for="label">Name under the bar</label><input id="label" maxlength="24">
+<button type="button" id="save">Save and restart</button><span id="saveOut"></span>
+</div>
+
+<h2>Set up (once)</h2>
+<ol>
+<li><b>Vetro UI → Volume bar: off.</b> While it is on, Vetro takes Vol +, Vol − and Mute before the screen sees them.</li>
+<li>Set the TV's sound output to the receiver / soundbar on HDMI. <b>Key claim</b> above then shows <b>held</b>. With any other output,
+or with the screen off, the keys go to Samsung as usual.</li>
+</ol>
+
+<script>
+function $(id){return document.getElementById(id);}
+function row(k,v,cls){return '<tr><td>'+k+'</td><td'+(cls?' class="'+cls+'"':'')+'>'+String(v==null?'—':v).replace(/[<&]/g,function(c){return c==='<'?'&lt;':'&amp;';})+'</td></tr>';}
+function show(st){
+  $('status').innerHTML=row('Helper',st.helper)+row('Key claim',st.keyClaim,/refused|unavailable/.test(st.keyClaim)?'err':'')+(st.error?row('Problem',st.error,'err'):'');
+}
+function load(){
+  fetch('state').then(function(r){return r.json();}).then(function(d){
+    var c=d.config;['style','edge','label'].forEach(function(k){$(k).value=c[k];});
+    show(d.status);
+  });
+}
+// The page is sandboxed without allow-forms: a form's submit never fires, so Save is a plain button.
+$('save').addEventListener('click',function(){
+  $('saveOut').textContent=' Saving…';
+  var body={};['style','edge','label'].forEach(function(k){body[k]=$(k).value;});
+  fetch('config',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(body)}).then(function(r){return r.json();}).then(function(d){
+    $('saveOut').textContent=d.ok?' Saved.':' '+d.error;$('saveOut').className=d.ok?'ok':'err';load();
+  }).catch(function(e){$('saveOut').textContent=' '+e.message;$('saveOut').className='err';});
+});
+$('test').addEventListener('click',function(){
+  fetch('test',{method:'POST'}).then(function(r){return r.json();}).then(function(d){
+    $('testOut').textContent=d.ok?' Sent (the bar shows if the sound is on the soundbar).':' The helper is not running.';$('testOut').className=d.ok?'ok':'err';show(d.status);
+  });
+});
+$('logBtn').addEventListener('click',function(){
+  fetch('log').then(function(r){return r.text();}).then(function(t){$('log').hidden=false;$('log').textContent=t;$('log').scrollTop=1e9;});
+});
+load();setInterval(function(){fetch('state').then(function(r){return r.json();}).then(function(d){show(d.status);});},5000);
+</script>
+</body></html>

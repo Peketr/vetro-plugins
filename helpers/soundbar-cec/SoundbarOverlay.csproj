@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The helper of the soundbar-cec Shard: claims Vol/Mute, sends them to an HDMI soundbar over CEC and draws the volume bar.
+       Run by the TV's own /usr/bin/dotnet (netcoreapp3.1). Built deterministically so CI can compare it byte for byte with the
+       copy in plugins/soundbar-cec/helper-bin.js (scripts/build-soundbar-cec-helper.cjs - -check). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <AssemblyName>soundbar-overlay</AssemblyName>
+    <RootNamespace>SoundbarOverlay</RootNamespace>
+    <UseAppHost>false</UseAppHost>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <NuGetAudit>false</NuGetAudit>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <RepositoryRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../..'))</RepositoryRoot>
+    <PathMap>$(RepositoryRoot)=/_/vetro-plugins</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../plugins/soundbar-cec/*.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+{
+  "id": "soundbar-cec",
+  "apiVersion": 1,
+  "name": "Experimental Samsung Soundbar Volume Bar",
+  "version": "0.5.0",
+  "description": "Experimental: Vol and Mute go to a Samsung soundbar on HDMI ARC/eARC over CEC, with a Vetro-style volume bar instead of Samsung's.",
+  "author": "Peketr",
+  "permissions": [
+    "exec"
+  ],
+  "main": "index.js",
+  "ui": {
+    "label": "Soundbar"
+  }
+}
