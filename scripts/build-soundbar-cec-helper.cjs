@@ -23,6 +23,9 @@ function payload(out) {
     const files = {};
     for (const f of ['soundbar-overlay.dll', 'soundbar-overlay.runtimeconfig.json']) files[f] = fs.readFileSync(path.join(out, f));
     for (const f of fs.readdirSync(path.join(project, 'res')).filter(n => n.endsWith('.png')).sort()) files['res/' + f] = fs.readFileSync(path.join(project, 'res', f));
+    // A picture with a broken signature (a line-ending conversion strips its CR byte) would load as nothing on the TV.
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (const k of Object.keys(files)) if (k.endsWith('.png') && !files[k].subarray(0, 8).equals(png)) throw Error(k + ' is not a valid PNG');
     const hash = crypto.createHash('sha256');
     for (const k of Object.keys(files)) { hash.update(k); hash.update(files[k]); }
     return { version: hash.digest('hex').slice(0, 16), files };
