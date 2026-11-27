@@ -4,7 +4,7 @@
 // with its pictures (helpers/soundbar-cec/res) as base64 into plugins/soundbar-cec/helper-bin.js: a bundle holds text only. No TV is used.
 //   node scripts/build-soundbar-cec-helper.cjs           rebuild, run the helper's checks, write helper-bin.js
 //   node scripts/build-soundbar-cec-helper.cjs --check   fail unless helper-bin.js and the committed .vplugin hold exactly what the source builds to
-const fs = require('fs'), path = require('path'), vm = require('vm'), cp = require('child_process'), crypto = require('crypto');
+const fs = require('fs'), path = require('path'), cp = require('child_process'), crypto = require('crypto');
 const root = path.join(__dirname, '..');
 const project = path.join(root, 'helpers/soundbar-cec');
 const plugin = path.join(root, 'plugins/soundbar-cec');
@@ -38,15 +38,16 @@ function render(p) {
 
 // Every file of the committed helper-bin.js text, decoded, must be byte for byte the rebuilt one.
 function compare(p, js, where) {
-    const m = { exports: {} }; vm.runInNewContext(js, { module: m });   // data only: one object literal
-    const have = m.exports.files, want = p.files;
+    // Read as data, never run: the version line and one "name": "base64" line per file.
+    const stamp = /^\s*version: "([0-9a-f]{16})",$/m.exec(js), have = {}, want = p.files, line = /^\s*"([^"]+)": "([A-Za-z0-9+\/=]*)",?$/gm;
+    for (let m; (m = line.exec(js));) have[m[1]] = m[2];
     const names = Object.keys(want).concat(Object.keys(have)).filter((n, i, a) => a.indexOf(n) === i).sort();
     for (const n of names) {
         if (!have[n] || !want[n]) throw Error(where + ': ' + n + (have[n] ? ' is not built from the source' : ' is missing'));
         const a = sha256(Buffer.from(have[n], 'base64')), b = sha256(want[n]);
         if (a !== b) throw Error(where + ': ' + n + ' SHA-256 mismatch: rebuilt ' + b + ', committed ' + a);
     }
-    if (m.exports.version !== p.version) throw Error(where + ': version stamp ' + m.exports.version + ' is not ' + p.version);
+    if (!stamp || stamp[1] !== p.version) throw Error(where + ': version stamp ' + (stamp && stamp[1]) + ' is not ' + p.version);
     return sha256(want['soundbar-overlay.dll']);
 }
 

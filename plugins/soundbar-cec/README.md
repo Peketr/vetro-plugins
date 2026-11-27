@@ -5,8 +5,8 @@ HDMI-CEC, and a Vetro-style volume bar shows the soundbar's own level instead of
 Bluetooth, optical) or with the screen off, nothing changes: the keys go to Samsung as usual.
 
 **Tested on:** a Samsung S95B (Tizen 6.5, firmware 1720.7) with a Samsung HW-Q-Series soundbar on HDMI 3, Vetro 0.7.1: Vol +/−/Mute with
-the bar shown, and Vol/Mute with the screen off (Samsung's path). The Classic style, the settings page's Save and *Show the bar now* were
-fixed last (0.4.x) and have not been tried on the TV yet. No other TV or soundbar has been tried; the CEC frames and the level key were found on that TV.
+the bar shown and Samsung's bar kept away, both styles (Modern and Classic) on all four edges, and Vol/Mute with the screen off (Samsung's
+path). No other TV or soundbar has been tried; the CEC frames and the level key were found on that TV.
 
 ## How it works
 
