@@ -27,7 +27,7 @@ function clean(cfg) {
     Object.keys(DEFAULTS).forEach(function (k) { c[k] = cfg && cfg[k] != null ? cfg[k] : DEFAULTS[k]; });
     if (EDGES.indexOf(c.edge) < 0) c.edge = DEFAULTS.edge;
     if (STYLES.indexOf(c.style) < 0) c.style = DEFAULTS.style;
-    c.label = String(c.label).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24) || DEFAULTS.label;
+    c.label = String(c.label).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 24);   // empty: no name under the Modern bar
     return c;
 }
 

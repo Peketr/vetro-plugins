@@ -34,7 +34,7 @@ The page and the helper talk over a FIFO in the Shard's folder (`bin/keys.fifo`,
 4. *Show the bar now* draws the bar with the soundbar's level; *Show the log* shows the helper's last 200 lines.
 
 Settings: **Style** (Modern: Vetro UI's 2024+ bar with the soundbar's name under it; Classic: Vetro UI's earlier glass pill),
-**Bar position** (left, right, top, bottom) and the **name** under the Modern bar.
+**Bar position** (left, right, top, bottom) and the **Name under Modern Bar** (may be left empty).
 
 ## Permissions
 

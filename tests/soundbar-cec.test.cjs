@@ -50,6 +50,10 @@ test('soundbar-cec: start, claim state, show, settings, log, stop', async () => 
     assert.deepStrictEqual(config, { style: 'classic', edge: 'bottom', label: 'Living room' }, 'only style, edge and label are kept');
     assert.ok(/--style classic --edge bottom --label 'Living room'/.test(scripts[scripts.length - 1]), 'restarted with the new settings');
 
+    await call(shard, 'POST', 'config', { style: 'modern', edge: 'left', label: '  ' });
+    assert.strictEqual(config.label, '', 'an empty name is kept');
+    assert.ok(/--label ''/.test(scripts[scripts.length - 1]), 'the helper is started with no name');
+    assert.ok(/Name under Modern Bar/.test(page), 'the field is named Name under Modern Bar');
     assert.ok(/== helper/.test((await call(shard, 'GET', 'log')).body));
     assert.strictEqual(shard.route({ method: 'GET' }, {}, 'nothing'), false);
 

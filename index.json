@@ -127,8 +127,8 @@
         "exec"
       ],
       "url": "dist/soundbar-cec-0.5.0.vplugin",
-      "sha256": "accc64dac062e9953175b4241cb35537752baf2f5165ad4153a4431b084ad748",
-      "size": 157280
+      "sha256": "a3d9b1283a6e8d9605a719d95b7a27c23150c8185d800447e236434da47cc774",
+      "size": 157322
     },
     {
       "id": "ssh-server",
