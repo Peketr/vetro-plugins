@@ -42,6 +42,12 @@ test('soundbar-cec: start, claim state, show, settings, log, stop', async () => 
     const t = JSON.parse((await call(shard, 'POST', 'test')).body);
     assert.ok(t.ok && fs.readFileSync(fifo, 'utf8') === 'show\n', 'Show the bar now writes show');
 
+    fs.unlinkSync(fifo);
+    const lost = JSON.parse((await call(shard, 'POST', 'test')).body);
+    assert.ok(!lost.ok, 'a missing FIFO means the helper is not reachable');
+    assert.strictEqual(lost.status.helper, 'stopped');
+    assert.strictEqual(lost.status.keyClaim, 'off', 'stale claim state is not reported after helper loss');
+
     const st = JSON.parse((await call(shard, 'GET', 'state')).body);
     assert.deepStrictEqual(st.config, { style: 'modern', edge: 'left', label: 'Soundbar' });
 
@@ -61,4 +67,80 @@ test('soundbar-cec: start, claim state, show, settings, log, stop', async () => 
     const stop = scripts[scripts.length - 1];
     assert.ok(/echo quit/.test(stop) && /umount \/usr\/apps\/org.tizen.volume-app\/bin\/volume-app/.test(stop), 'stop asks the helper to quit and gives volume-app back');
     assert.strictEqual(shard.status().helper, 'stopped');
+});
+
+test('soundbar-cec: retries after root-agent reconnect and enables systemd crash restart', async () => {
+    const retryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soundbar-cec-retry-'));
+    let attempts = 0;
+    const retryScripts = [];
+    const retryShard = create({ id: 'soundbar-cec', dir: retryDir,
+        config: { get: () => ({}), set: () => {} },
+        execute: cmd => {
+            attempts++;
+            if (attempts === 1) return Promise.reject(new Error('no root agent connected'));
+            retryScripts.push(cmd);
+            return Promise.resolve('started');
+        } });
+
+    await retryShard.start();
+    assert.strictEqual(retryShard.status().helper, 'stopped', 'temporary startup failure keeps the shard enabled for retry');
+    await retryShard.onAgent(true);
+    assert.strictEqual(attempts, 2, 'agent reconnect retries helper startup');
+    assert.strictEqual(retryShard.status().helper, 'running');
+    assert.ok(/-p Restart=always -p RestartSec=3/.test(retryScripts[0]), 'systemd restarts the helper after a crash');
+    assert.ok(/sleep 2/.test(retryScripts[0]) && /soundbar-overlay\.dll/.test(retryScripts[0]), 'startup verifies the helper process');
+    await retryShard.stop();
+});
+
+test('soundbar-cec: monitor restarts a helper whose process exited', async () => {
+    const retryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soundbar-cec-monitor-'));
+    const retryScripts = [];
+    const originalSetInterval = global.setInterval, originalClearInterval = global.clearInterval;
+    let monitor;
+    global.setInterval = (fn, ms) => { assert.strictEqual(ms, 15000); monitor = fn; return { unref() {} }; };
+    global.clearInterval = () => {};
+    const retryShard = create({ id: 'soundbar-cec', dir: retryDir,
+        config: { get: () => ({}), set: () => {} },
+        execute: cmd => {
+            if (cmd.indexOf('echo running') >= 0) return Promise.resolve('');
+            retryScripts.push(cmd);
+            return Promise.resolve('started');
+        } });
+    try {
+        await retryShard.start();
+        monitor();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(retryScripts.length, 2, 'a dead helper triggers another launch');
+        assert.strictEqual(retryShard.status().helper, 'running');
+    } finally {
+        await retryShard.stop();
+        global.setInterval = originalSetInterval;
+        global.clearInterval = originalClearInterval;
+    }
+});
+
+test('soundbar-cec: monitor understands execute result objects', async () => {
+    const retryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soundbar-cec-monitor-result-'));
+    const originalSetInterval = global.setInterval, originalClearInterval = global.clearInterval;
+    let monitor, starts = 0;
+    global.setInterval = (fn, ms) => { assert.strictEqual(ms, 15000); monitor = fn; return { unref() {} }; };
+    global.clearInterval = () => {};
+    const retryShard = create({ id: 'soundbar-cec', dir: retryDir,
+        config: { get: () => ({}), set: () => {} },
+        execute: cmd => {
+            if (cmd.indexOf('echo running') >= 0) return Promise.resolve({ exit_code: 0, stdout: 'running\n', stderr: '' });
+            starts++;
+            return Promise.resolve({ exit_code: 0, stdout: 'started\n', stderr: '' });
+        } });
+    try {
+        await retryShard.start();
+        monitor();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(starts, 1, 'startup starts the helper once');
+        assert.strictEqual(retryShard.status().helper, 'running', 'stdout running keeps the helper marked running');
+    } finally {
+        await retryShard.stop();
+        global.setInterval = originalSetInterval;
+        global.clearInterval = originalClearInterval;
+    }
 });

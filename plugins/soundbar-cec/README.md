@@ -11,7 +11,9 @@ path). No other TV or soundbar has been tried; the CEC frames and the level key 
 ## How it works
 
 `index.js` writes a small .NET helper (`soundbar-overlay.dll`, the `.cs` files in this folder) and its pictures out of `helper-bin.js`,
-then starts it as root in its own systemd unit (`vetro-soundbar-overlay`) with the TV's own `/usr/bin/dotnet`. The helper:
+then starts it as root in its own systemd unit (`vetro-soundbar-overlay`) with the TV's own `/usr/bin/dotnet`. systemd restarts it after
+a crash; the Shard verifies the process at startup and every 15 seconds, and retries startup after failures or a root-agent reconnect.
+The helper:
 
 - **claims** `XF86AudioRaiseVolume`, `XF86AudioLowerVolume` and `XF86AudioMute` at the compositor (`elm_win_keygrab_set`, exclusive),
   only while the sound output is the soundbar (sound-manager speaker selection 2) and the screen is on. It checks once a second;
@@ -46,7 +48,8 @@ From `index.js` (through `ctx.execute`):
 
 | Command | Why |
 | --- | --- |
-| `systemd-run --unit=vetro-soundbar-overlay --collect … /usr/bin/dotnet soundbar-overlay.dll …` (`setsid nohup` if systemd-run fails) | starts the helper in its own unit, so it outlives Vetro's agent at standby |
+| `systemd-run --unit=vetro-soundbar-overlay --collect -p Restart=always … /usr/bin/dotnet soundbar-overlay.dll …` (`setsid nohup` if systemd-run fails) | starts the helper in its own unit, so it outlives Vetro's agent at standby and systemd restarts it after a crash |
+| `cat bin/overlay.pid`, `/proc/<pid>/cmdline` check | verifies the helper at startup and every 15 seconds; missing processes are restarted |
 | `echo quit > bin/keys.fifo`, `systemctl stop vetro-soundbar-overlay`, `kill -9` of the pid in `bin/overlay.pid` (only if its cmdline names `soundbar-overlay`), `rm -f` of the FIFO, pid and state files | stops the helper on stop, restart and a settings change |
 | `nsenter -t 1 -m umount /usr/apps/org.tizen.volume-app/bin/volume-app` (while it is mounted), then `kill` of a waiting `app_launcher -f org.tizen.volume-app` if `volume-app` is not running | gives Samsung's volume bar back when the Shard stops, even if the helper died |
 

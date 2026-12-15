@@ -37,6 +37,7 @@ module.exports = function (ctx) {
     var cfg = clean(ctx.config.get());
     var running = false;
     var stats = { helper: 'stopped', error: null };
+    var helperJob = null, retryTimer = null, monitorTimer = null, checking = false, retryMs = 5000;
 
     function log(line) { try { fs.appendFileSync(path.join(ctx.dir, 'shard.log'), new Date().toISOString() + ' ' + line + '\n'); } catch (e) {} }
 
@@ -74,14 +75,91 @@ module.exports = function (ctx) {
         var args = 'soundbar-overlay.dll --fifo ' + q(fifo) + ' --pid ' + q(pidFile) + ' --state ' + q(stateFile) + ' --grab on' + owner() + ' --log ' + q(logFile) +
             ' --assets ' + q(path.join(bin, 'res')) + ' --style ' + cfg.style + ' --edge ' + cfg.edge + ' --label ' + q(cfg.label);
         // Its own systemd unit, as Vetro's launcher does: a child of Vetro's agent would die with sdbd's cgroup at standby.
-        var script = stopHelperLines().concat([
+        var alive = 'p=$(cat ' + q(pidFile) + ' 2>/dev/null); case "$p" in ""|*[!0-9]*) exit 1;; esac; grep -q "soundbar-overlay.dll" /proc/$p/cmdline 2>/dev/null';
+        var script = stopHelperLines().concat([VOLUME_APP_UNBLOCK,
             'cd ' + q(bin),
-            'systemd-run --unit=' + UNIT + ' --collect -p WorkingDirectory=' + q(bin) + ' -p StandardOutput=null -p StandardError=null ' +
+            'systemd-run --unit=' + UNIT + ' --collect -p Restart=always -p RestartSec=3 -p WorkingDirectory=' + q(bin) + ' -p StandardOutput=null -p StandardError=null ' +
                 '/usr/bin/env ' + env + ' /usr/bin/dotnet ' + args + ' >/dev/null 2>&1 || ' +
                 '{ ' + env + ' setsid nohup /usr/bin/dotnet ' + args + ' </dev/null >/dev/null 2>&1 & }',
+            'sleep 2',
+            alive + ' || { systemctl stop ' + UNIT + ' >/dev/null 2>&1; exit 1; }',
             'echo started'
         ]).join('\n');
-        return ctx.execute(script, 15000).then(function () { stats.helper = 'running'; });
+        return ctx.execute(script, 15000).then(function (out) {
+            if (out && (out.exit_code || out.timed_out)) {
+                throw new Error(String(out.stderr || out.stdout || 'helper did not start').trim());
+            }
+            stats.helper = 'running';
+        });
+    }
+
+    function scheduleRetry(delay) {
+        if (!running || retryTimer) return;
+        var wait = delay == null ? retryMs : delay;
+        retryMs = Math.min(retryMs * 2, 60000);
+        retryTimer = setTimeout(function () { retryTimer = null; ensureHelper(); }, wait);
+        if (retryTimer.unref) retryTimer.unref();
+    }
+
+    function ensureHelper() {
+        if (!running) return Promise.resolve(false);
+        if (helperJob) return helperJob;
+        try { installHelper(); } catch (e) {
+            stats.helper = 'stopped';
+            stats.error = 'cannot write the helper: ' + e.message;
+            log('start: ' + stats.error);
+            scheduleRetry();
+            return Promise.resolve(false);
+        }
+        stats.helper = 'starting';
+        var job = startHelper().then(function () {
+            stats.helper = 'running';
+            stats.error = null;
+            retryMs = 5000;
+            return true;
+        }, function (e) {
+            stats.helper = 'stopped';
+            stats.error = e.message;
+            log('start: ' + e.message);
+            scheduleRetry();
+            return false;
+        });
+        helperJob = job.then(function (result) {
+            helperJob = null;
+            return result;
+        });
+        return helperJob;
+    }
+
+    function supervise() {
+        if (!running || checking || helperJob) return;
+        checking = true;
+        var alive = 'p=$(cat ' + q(pidFile) + ' 2>/dev/null); case "$p" in ""|*[!0-9]*) exit 1;; esac; grep -q "soundbar-overlay.dll" /proc/$p/cmdline 2>/dev/null && echo running';
+        ctx.execute(alive, 5000).then(function (out) {
+            checking = false;
+            if (!running) return;
+            var text = out && out.stdout != null ? out.stdout : out;
+            var failed = out && (out.exit_code || out.timed_out);
+            if (!failed && String(text).indexOf('running') >= 0) {
+                stats.helper = 'running';
+                return;
+            }
+            stats.helper = 'stopped';
+            stats.error = 'helper process is not running';
+            log('helper process not running; restarting');
+            ensureHelper();
+        }, function (e) {
+            checking = false;
+            if (!running) return;
+            stats.error = e.message;
+            scheduleRetry();
+        });
+    }
+
+    function startMonitor() {
+        if (monitorTimer) clearInterval(monitorTimer);
+        monitorTimer = setInterval(supervise, 15000);
+        if (monitorTimer.unref) monitorTimer.unref();
     }
 
     function stopHelper() {
@@ -99,6 +177,8 @@ module.exports = function (ctx) {
             return true;
         } catch (e) {
             stats.error = 'helper not reachable (' + (e.code || e.message) + ')';
+            stats.helper = 'stopped';
+            scheduleRetry(1000);
             return false;
         } finally { if (fd != null) try { fs.closeSync(fd); } catch (e) {} }
     }
@@ -108,22 +188,29 @@ module.exports = function (ctx) {
         running = true;
         cfg = clean(ctx.config.get());
         stats.error = null;
-        try { installHelper(); } catch (e) { running = false; return Promise.reject(new Error('cannot write the helper: ' + e.message)); }
-        return startHelper().catch(function (e) {
-            stats.error = e.message;
-            running = false;
-            return stopHelper().then(function () { throw e; });
-        });
+        startMonitor();
+        return ensureHelper();
+    }
+
+    function onAgent(up) {
+        if (!up || !running || stats.helper === 'running') return Promise.resolve();
+        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+        return ensureHelper();
     }
 
     function stop() {
         if (!running) return Promise.resolve();
         running = false;
-        return stopHelper();
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = null;
+        if (monitorTimer) clearInterval(monitorTimer);
+        monitorTimer = null;
+        return Promise.resolve(helperJob).then(function () { return stopHelper(); });
     }
 
     // What the helper wrote about the key claim: "grab held", "grab off (screen off)", "grab refused XF86AudioMute", …
     function claimState() {
+        if (!running || stats.helper === 'stopped') return 'off';
         try { return fs.readFileSync(stateFile, 'utf8').replace(/^grab /, '').trim() || 'unknown'; } catch (e) { return running ? 'starting' : 'off'; }
     }
 
@@ -179,5 +266,5 @@ module.exports = function (ctx) {
         return false;
     }
 
-    return { start: start, stop: stop, status: status, route: route };
+    return { start: start, stop: stop, status: status, onAgent: onAgent, route: route };
 };
